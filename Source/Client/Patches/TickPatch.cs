@@ -100,7 +100,8 @@ namespace Multiplayer.Client
             if (realTime > 0)
                 realTime = 0;
 
-            if (Time.time - frameTimeSentAt > 32f/1000f)
+            // Not while rejoining: the server only handles frame times in the playing state
+            if (Time.time - frameTimeSentAt > 32f/1000f && Multiplayer.Client.State == ConnectionStateEnum.ClientPlaying)
             {
                 Multiplayer.Client.Send(new ClientFrameTimePacket(avgFrameTime));
                 frameTimeSentAt = Time.time;

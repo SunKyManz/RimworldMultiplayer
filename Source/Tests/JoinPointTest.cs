@@ -60,6 +60,27 @@ public class JoinPointTest
     private List<ScheduledCommand> Cmds => server.worldData.cmds
         .Select(raw => ScheduledCommand.Deserialize(new ByteReader(raw))).ToList();
 
+    private static byte[] Raw(SerializedPacket packet) => [(byte)packet.id, .. packet.data];
+
+    // A client resyncing after a desync still sends frame times from the playing state right after its request
+    [Test]
+    public void RejoiningPlayerIsntDisconnectedByLeftoverPlayingPackets()
+    {
+        server.hostUsername = "host";
+        AddPlayer("host");
+        var guest = AddPlayer("guest");
+        // The rejoin waits for the join point, so the guest stays in the loading state
+        Assert.That(server.worldData.TryStartJoinPointCreation(true), Is.True);
+
+        var conn = (RecordingConnection)guest.conn;
+        conn.HandleReceiveRaw(new ByteReader([(byte)Packets.Client_RequestRejoin]), true);
+        Assert.That(conn.State, Is.EqualTo(ConnectionStateEnum.ServerLoading));
+
+        Assert.DoesNotThrow(() =>
+            conn.HandleReceiveRaw(new ByteReader(Raw(new ClientFrameTimePacket(16f).Serialize())), true));
+        Assert.That(conn.Goodbye, Is.Null);
+    }
+
     [Test]
     public void StandaloneUploaderIsLongestConnectedPlayerInSync()
     {

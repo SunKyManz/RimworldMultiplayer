@@ -32,6 +32,9 @@ namespace Multiplayer.Common
             Server.playerManager.UpdateSyncReference();
 
             connection.ChangeState(ConnectionStateEnum.ServerLoading);
+            // Packets the client still sends from the playing state right after the request (frame times, commands)
+            // arrive in this state; drop them instead of disconnecting. Cleared when it's playing again.
+            connection.Lenient = true;
             Player.ResetTimeVotes();
         }
 

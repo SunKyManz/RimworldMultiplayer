@@ -56,7 +56,8 @@ public class WorldDataSizeTest
     {
         var data = new List<byte>();
         foreach (var raw in conn.SentRaw.Where(raw => (Packets)(raw[0] & 0x3F) == id && (raw[0] & 0xC0) != 0))
-            data.AddRange(data.Count == 0 ? raw[8..] : raw[2..]);
+            // The first fragment also has the part count and the message length (4 bytes each)
+            data.AddRange(data.Count == 0 ? raw[10..] : raw[2..]);
         return data.ToArray();
     }
 

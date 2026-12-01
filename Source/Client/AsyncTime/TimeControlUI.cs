@@ -58,8 +58,8 @@ public static class TimeControlPatch
             timerRect.yMin -= TimeControls.TimeButSize.y;
     }
 
-    // Based on TimeControls.DoTimeControlsGUI
-    private static void DoTimeControlsGUI(Rect timerRect)
+    // Based on TimeControls.DoTimeControlsGUI. Also used by mods that draw their own time controls (UIRethemedCompat).
+    internal static void DoTimeControlsGUI(Rect timerRect)
     {
         if (Multiplayer.Client == null)
         {
@@ -120,6 +120,15 @@ public static class TimeControlPatch
         UIHighlighter.HighlightOpportunity(timerRect, "TimeControls");
 
         DoTimeControlsHotkeys();
+    }
+
+    /// What clicking a vanilla speed button does, for mods that draw their own speed buttons
+    internal static void RequestTimeSpeed(TimeSpeed speed)
+    {
+        if (speed == TimeSpeed.Paused)
+            SendTimeVote(TogglePaused(CurTimeSpeedUI));
+        else
+            SendTimeVote((TimeVote)speed);
     }
 
     private static void DoTimeControlsHotkeys()

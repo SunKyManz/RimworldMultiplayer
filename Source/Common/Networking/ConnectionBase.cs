@@ -73,9 +73,16 @@ namespace Multiplayer.Common
         // use smaller sizes so that we have more control over them.
         public const int MaxFragmentPacketSize = 1024;
         // Max size of a packet that can be sent fragmented. It is not possible to send any packets larger than this.
-        public const int MaxFragmentPacketTotalSize = 33_554_432;
-        // The longest message SendFragmented accepts: the first fragment adds 6 bytes of metadata
-        public const int MaxFragmentedMessageLength = MaxFragmentPacketTotalSize - 6;
+        // Saves of big colonies with mods that store incompressible data (e.g. Atmosphere Overhaul's climate state)
+        // reach about 50 MiB compressed.
+        public const int MaxFragmentPacketTotalSize = 128 * 1024 * 1024;
+        // Metadata of the first fragment: the number of parts and the message length
+        private const int FirstFragmentHeaderSize = sizeof(uint) + sizeof(uint);
+        // The longest message SendFragmented accepts
+        public const int MaxFragmentedMessageLength = MaxFragmentPacketTotalSize - FirstFragmentHeaderSize;
+        // Above this the receiver grows a fragmented packet's buffer as data arrives, so a peer can't make it
+        // allocate the maximum size with a single fragment
+        private const int MaxFragmentPreallocation = 4 * 1024 * 1024;
 
         private const int FragNone = 0x0;
         private const int FragMore = 0x40;
@@ -98,8 +105,8 @@ namespace Multiplayer.Common
 
             // every packet has an additional 2 bytes of overhead
             const int maxFragmentSize = MaxFragmentPacketSize - 2;
-            // the first packet has an additional 6 bytes of overhead
-            var totalLength = message.Length + 6;
+            // the first packet has additional metadata
+            var totalLength = message.Length + FirstFragmentHeaderSize;
             if (message.Length > MaxFragmentedMessageLength)
             {
                 throw new PacketSendException(
@@ -113,9 +120,9 @@ namespace Multiplayer.Common
             var writer = new ByteWriter(MaxFragmentPacketSize);
             while (read < message.Length)
             {
-                // 1st packet contains 6 bytes of extra metadata.
+                // 1st packet contains extra metadata.
                 int len = read == 0
-                    ? Math.Min(maxFragmentSize - 6, message.Length - read)
+                    ? Math.Min(maxFragmentSize - FirstFragmentHeaderSize, message.Length - read)
                     : Math.Min(maxFragmentSize, message.Length - read);
                 int fragState = (read + len >= message.Length) ? FragEnd : FragMore;
                 byte headerByte = (byte)((Convert.ToByte(id) & 0x3F) | fragState);
@@ -127,7 +134,7 @@ namespace Multiplayer.Common
                 // Send the message length with the first packet
                 if (read == 0)
                 {
-                    writer.WriteUShort(Convert.ToUInt16(fragParts));
+                    writer.WriteUInt32(Convert.ToUInt32(fragParts));
                     writer.WriteUInt32(Convert.ToUInt32(message.Length));
                 }
 
@@ -240,14 +247,15 @@ namespace Multiplayer.Common
                     throw new PacketReadException(
                         $"High number of fragmented packets at once! {fragments.Count}/{MaxFragmentedPackets}. This will likely cause issues. Dropping the just received fragmented packet (packet type: {packetType}, fragment id: {fragId}).");
 
-                var expectedParts = reader.ReadUShort();
+                var expectedParts = reader.ReadUInt32();
                 var expectedSize = reader.ReadUInt32();
                 if (expectedParts < 2)
                     ServerLog.Error($"Received fragmented packet with only {expectedParts} expected parts (packet type: {packetType}, fragment id: {fragId}, expected size: {expectedSize}).");
                 if (expectedSize > MaxFragmentPacketTotalSize)
                     throw new PacketReadException($"Full packet {packetType} too big {expectedSize}>{MaxFragmentPacketTotalSize}");
 
-                fragPacket = FragmentedPacket.Create(packetType, expectedParts, expectedSize);
+                fragPacket = FragmentedPacket.Create(packetType, expectedParts, expectedSize,
+                    Math.Min(expectedSize, MaxFragmentPreallocation));
                 fragIndex = fragments.Count;
                 fragments.Add((fragId, fragPacket));
             }
@@ -273,7 +281,10 @@ namespace Multiplayer.Common
                 throw new PacketReadException($"Fragmented packet {packetType} (fragId {fragId}) recombined with different than expected size: {fragPacket.ReceivedSize} != {fragPacket.ExpectedSize}");
 
             fragments.RemoveAt(fragIndex);
-            ExecuteMessageHandler(handler, packetType, new ByteReader(fragPacket.Data.GetBuffer()));
+            // The buffer is only exactly the packet's size if it was fully preallocated
+            var data = fragPacket.Data;
+            var packetBytes = data.Length == data.Capacity ? data.GetBuffer() : data.ToArray();
+            ExecuteMessageHandler(handler, packetType, new ByteReader(packetBytes));
         }
 
         // A partially received fragmented packet was meant for the old state. Without this, it would stay in

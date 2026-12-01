@@ -85,6 +85,40 @@ public class FragmentedPacketTest
         Assert.That(errors, Is.Empty);
     }
 
+    // Saves with incompressible mod data are bigger than the old 32 MiB limit and need more than 65535 fragments
+    [Test]
+    public void HostUploadsSaveBiggerThanUShortFragmentCount()
+    {
+        var conn = AddHost();
+        var game = new byte[70 * 1024 * 1024];
+        new Random(1).NextBytes(game);
+
+        var writer = new ByteWriter();
+        writer.WriteInt32(0); // tick
+        writer.WriteInt32(0); // maps
+        writer.WritePrefixedBytes(game);
+        writer.WritePrefixedBytes([1, 2, 3]); // session
+
+        var sender = new CapturingConnection();
+        sender.SendFragmented(Packets.Client_WorldDataUpload, writer.ToArray());
+        Assert.That(sender.sent, Has.Count.GreaterThan(ushort.MaxValue));
+
+        Receive(conn, sender.sent);
+
+        Assert.That(server.worldData.savedGame, Is.EqualTo(game));
+        Assert.That(server.worldData.sessionData, Is.EqualTo(new byte[] { 1, 2, 3 }));
+        Assert.That(errors, Is.Empty);
+    }
+
+    [Test]
+    public void TooBigFragmentedPacketIsRejectedBeforeSending()
+    {
+        var sender = new CapturingConnection();
+        Assert.Throws<PacketSendException>(() => sender.SendFragmented(Packets.Client_WorldDataUpload,
+            new byte[ConnectionBase.MaxFragmentedMessageLength + 1]));
+        Assert.That(sender.sent, Is.Empty);
+    }
+
     [Test]
     public void FragmentWithoutHandlerDropsWholePacket()
     {

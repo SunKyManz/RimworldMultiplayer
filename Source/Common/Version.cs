@@ -7,8 +7,8 @@ namespace Multiplayer.Common
     {
         public const string SimpleVersion = "0.11.5";
         // Raised above upstream's 57: this integration build adds #927's ping/marker packets and must not
-        // connect to official builds.
-        public const int Protocol = 58;
+        // connect to official builds. 59: fragmented packets carry a 32-bit part count and may be up to 128 MiB.
+        public const int Protocol = 59;
 
         public static readonly string? GitHash = Assembly.GetExecutingAssembly()
             .GetCustomAttributes<AssemblyMetadataAttribute>()

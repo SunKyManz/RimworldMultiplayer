@@ -42,6 +42,7 @@ public class ServerLoadingState : AsyncConnectionState
         Server.DrainMidJoinMarkerBuffer(Player);
 
         connection.ChangeState(ConnectionStateEnum.ServerPlaying);
+        connection.Lenient = false; // Set while rejoining
     }
 
     public bool SendWorldData()
